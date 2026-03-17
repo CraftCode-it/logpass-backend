@@ -1,0 +1,5 @@
+.cursor/
+.env
+target/
+*.pem
+*.key

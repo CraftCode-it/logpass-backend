@@ -1,0 +1,101 @@
+services:
+  # --- PostgreSQL ---
+  postgres:
+    image: postgres:16-alpine
+    container_name: logpass-postgres
+    restart: unless-stopped
+    env_file: .env
+    security_opt:
+      - "no-new-privileges:true"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+    networks:
+      - logpass-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-logpass}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # --- Verification Service (Rust) ---
+  verification-service:
+    build:
+      context: .
+      dockerfile: verification-service/Dockerfile
+    container_name: logpass-verification
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-logpass}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-logpass}
+      ZK_SERVICE_URL: http://zk-service:8081
+      RUST_LOG: info
+    security_opt:
+      - "no-new-privileges:true"
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - logpass-net
+
+  # --- ZK Service (Rust/arkworks) ---
+  zk-service:
+    build:
+      context: ./zk-service
+      dockerfile: Dockerfile
+    container_name: logpass-zk
+    restart: unless-stopped
+    environment:
+      RUST_LOG: info
+    security_opt:
+      - "no-new-privileges:true"
+    volumes:
+      - zk-params:/app/params
+    ports:
+      - "127.0.0.1:8081:8081"
+    networks:
+      - logpass-net
+
+  # --- Nginx (reverse proxy + demo verifier) ---
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: logpass-nginx
+    restart: unless-stopped
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./demo-verifier:/var/www/demo:ro
+      - certbot-webroot:/var/www/certbot:ro
+      - certbot-certs:/etc/letsencrypt:ro
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      - verification-service
+      - zk-service
+    networks:
+      - logpass-net
+
+  # --- Certbot (Let's Encrypt SSL) ---
+  certbot:
+    image: certbot/certbot:latest
+    container_name: logpass-certbot
+    volumes:
+      - certbot-webroot:/var/www/certbot
+      - certbot-certs:/etc/letsencrypt
+    entrypoint: /bin/sh -c "trap exit TERM; while :; do certbot renew; sleep 12h; done"
+
+volumes:
+  postgres-data:
+  zk-params:
+  certbot-webroot:
+  certbot-certs:
+
+networks:
+  logpass-net:
+    name: logpass-shared
+    driver: bridge

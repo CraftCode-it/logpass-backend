@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LogPass — Verifier Demo</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background: #0a0e27;
+            color: #e0e0e0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .container { max-width: 640px; width: 100%; padding: 2rem; }
+        h1 { color: #4fc3f7; font-size: 1.8rem; margin-bottom: 0.5rem; }
+        .subtitle { color: #78909c; margin-bottom: 2rem; }
+        .tabs {
+            display: flex; gap: 0; margin-bottom: 1.5rem;
+            border-radius: 8px; overflow: hidden; border: 1px solid #1e2448;
+        }
+        .tab {
+            flex: 1; padding: 12px; text-align: center; cursor: pointer;
+            background: #141830; color: #78909c; font-weight: 600; transition: all 0.2s;
+        }
+        .tab.active { background: #1565c0; color: white; }
+        .card {
+            background: #141830;
+            border: 1px solid #1e2448;
+            border-radius: 12px;
+            padding: 2rem;
+            margin-bottom: 1.5rem;
+        }
+        .card h2 { color: #4fc3f7; font-size: 1.1rem; margin-bottom: 1rem; }
+        .btn {
+            background: #1565c0; color: white; border: none;
+            padding: 12px 24px; border-radius: 8px; font-size: 1rem;
+            cursor: pointer; width: 100%; transition: background 0.2s;
+        }
+        .btn:hover { background: #1976d2; }
+        .btn:disabled { background: #37474f; cursor: not-allowed; }
+        .btn-success { background: #2e7d32; }
+        .btn-success:hover { background: #388e3c; }
+        .result {
+            padding: 1.5rem; border-radius: 8px; margin-top: 1rem;
+            text-align: center; font-size: 1.2rem; font-weight: bold;
+        }
+        .result-verified { background: #1b5e20; border: 2px solid #4caf50; color: #a5d6a7; }
+        .result-failed { background: #b71c1c; border: 2px solid #f44336; color: #ef9a9a; }
+        .result-pending { background: #e65100; border: 2px solid #ff9800; color: #ffe0b2; }
+        .details { font-size: 0.85rem; color: #90a4ae; margin-top: 1rem; }
+        .details pre {
+            background: #0d1117; padding: 1rem; border-radius: 6px;
+            overflow-x: auto; margin-top: 0.5rem; font-size: 0.8rem;
+        }
+        .badge {
+            display: inline-block; padding: 4px 10px; border-radius: 4px;
+            font-size: 0.75rem; font-weight: bold; margin-left: 8px;
+        }
+        .badge-zk { background: #7c4dff; color: white; }
+        .badge-chain { background: #00897b; color: white; }
+        .logo { font-size: 2.5rem; margin-top: 2rem; margin-bottom: 0.5rem; }
+        .qr-container {
+            background: white; padding: 20px; border-radius: 12px;
+            display: inline-block; margin: 1rem auto; text-align: center;
+        }
+        .hidden { display: none; }
+        .spinner {
+            display: inline-block; width: 20px; height: 20px;
+            border: 3px solid #ffffff33; border-top-color: #4fc3f7;
+            border-radius: 50%; animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .input {
+            width: 100%; padding: 10px; margin-top: 4px; margin-bottom: 12px;
+            border-radius: 6px; background: #0d1117; color: #e0e0e0;
+            border: 1px solid #1e2448; font-size: 0.9rem;
+        }
+        select.input { appearance: none; }
+        footer { color: #546e7a; font-size: 0.8rem; margin-top: 2rem; text-align: center; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="logo">🛡️</div>
+        <h1>LogPass Verifier</h1>
+        <p class="subtitle">Age Verification Demo <span class="badge badge-zk">ZK Proof</span> <span class="badge badge-chain">On-Chain</span></p>
+
+        <div class="tabs">
+            <div class="tab active" onclick="switchTab('demo')">Quick Demo</div>
+            <div class="tab" onclick="switchTab('verifier')">Verifier Flow</div>
+        </div>
+
+        <!-- TAB 1: Quick Demo -->
+        <div id="tab-demo">
+            <div class="card">
+                <h2>Quick Age Verification</h2>
+                <p style="margin-bottom:1rem; color:#90a4ae;">
+                    Full flow: mock identity → ZK proof → on-chain anchor.
+                </p>
+                <label style="color:#78909c; font-size:0.85rem;">Test scenario:</label>
+                <select id="scenario" class="input">
+                    <option value="adult_35">Adult (35 years old)</option>
+                    <option value="adult_18">Adult (just turned 18)</option>
+                    <option value="minor_16">Minor (16 years old)</option>
+                    <option value="minor_turning_18_soon">Minor (turning 18 soon)</option>
+                    <option value="elderly_64">Elderly (64 years old)</option>
+                </select>
+                <button class="btn" id="verifyBtn" onclick="quickDemo()">Run Full Verification</button>
+                <div id="result"></div>
+                <div id="details" class="details"></div>
+            </div>
+        </div>
+
+        <!-- TAB 2: Verifier Flow -->
+        <div id="tab-verifier" class="hidden">
+            <div class="card">
+                <h2>1. Create Verification Request</h2>
+                <p style="margin-bottom:1rem; color:#90a4ae;">
+                    As a verifier, create a request. The user scans the QR code with their LogPass Wallet.
+                </p>
+                <label style="color:#78909c; font-size:0.85rem;">Your business name:</label>
+                <input id="verifierName" class="input" placeholder="e.g. Club XYZ" value="Demo Verifier">
+                <button class="btn" id="createReqBtn" onclick="createRequest()">Create Request</button>
+                <div id="reqResult"></div>
+            </div>
+            <div id="reqStatusCard" class="card hidden">
+                <h2>2. Waiting for Proof</h2>
+                <div id="reqStatus">
+                    <div class="result result-pending">
+                        <span class="spinner"></span> Waiting for user to scan QR and submit proof...
+                    </div>
+                </div>
+                <div id="reqDetails" class="details"></div>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>System Status</h2>
+            <div id="systemStatus">Checking...</div>
+        </div>
+
+        <footer>
+            LogPass MVP — Zero-Knowledge Age Verification<br>
+            No personal data stored or transmitted. RODO compliant.
+        </footer>
+    </div>
+
+    <script>
+        const API = '/api';
+        let pollInterval = null;
+
+        function switchTab(tab) {
+            document.querySelectorAll('.tab').forEach((t, i) => {
+                t.classList.toggle('active', (tab === 'demo' && i === 0) || (tab === 'verifier' && i === 1));
+            });
+            document.getElementById('tab-demo').classList.toggle('hidden', tab !== 'demo');
+            document.getElementById('tab-verifier').classList.toggle('hidden', tab !== 'verifier');
+        }
+
+        async function checkHealth() {
+            const el = document.getElementById('systemStatus');
+            try {
+                const [vsResp, zkResp] = await Promise.all([
+                    fetch(`${API}/health`).then(r => r.json()).catch(() => null),
+                    fetch('/zk/health').then(r => r.json()).catch(() => null),
+                ]);
+                let html = '';
+                if (vsResp) {
+                    html += `<span style="color:#4caf50">● Verification Service: ${vsResp.status} (v${vsResp.version})</span><br>`;
+                    html += `<span style="color:${vsResp.db_connected ? '#4caf50' : '#f44336'}">● Database: ${vsResp.db_connected ? 'connected' : 'disconnected'}</span><br>`;
+                } else {
+                    html += '<span style="color:#f44336">● Verification Service: offline</span><br>';
+                }
+                if (zkResp) {
+                    html += `<span style="color:#4caf50">● ZK Service: ${zkResp.status} (v${zkResp.version})</span>`;
+                }
+                el.innerHTML = html;
+            } catch(e) {
+                el.innerHTML = '<span style="color:#f44336">● Services offline</span>';
+            }
+        }
+
+        async function quickDemo() {
+            const btn = document.getElementById('verifyBtn');
+            const resultEl = document.getElementById('result');
+            const detailsEl = document.getElementById('details');
+            const scenario = document.getElementById('scenario').value;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner"></span> Running full flow...';
+            resultEl.innerHTML = ''; detailsEl.innerHTML = '';
+            try {
+                const vr = await fetch(`${API}/verify/age`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({user_pubkey: scenario, source: 'mock', min_age: 18})
+                });
+                const vd = await vr.json();
+                if (!vr.ok) throw new Error(vd.error || 'Verification failed');
+
+                const sr = await fetch(`${API}/verify/${vd.verification_id}/status`);
+                const sd = await sr.json();
+
+                const pr = await fetch(`${API}/verify/${vd.verification_id}/proof`);
+                const pd = await pr.json();
+
+                if (sd.result === true) {
+                    resultEl.innerHTML = `<div class="result result-verified">
+                        ✓ VERIFIED — User is 18+<br>
+                        <small>${sd.on_chain_tx_id ? '🔗 Anchored on-chain: ' + sd.on_chain_tx_id.substring(0, 20) + '...' : 'Pending on-chain anchor'}</small>
+                    </div>`;
+                } else {
+                    resultEl.innerHTML = `<div class="result result-failed">
+                        ✗ NOT VERIFIED — User is under 18<br>
+                        <small>Re-verification in 90 days</small>
+                    </div>`;
+                }
+
+                detailsEl.innerHTML = `
+                    <strong>Full Flow Details:</strong>
+                    <pre>${JSON.stringify({
+                        verification_id: vd.verification_id,
+                        status: sd.status,
+                        result: sd.result,
+                        valid_until: sd.valid_until,
+                        on_chain_tx_id: sd.on_chain_tx_id || 'pending',
+                        commitment_hash: sd.commitment_hash?.substring(0, 32) + '...',
+                        circuit_type: pd.circuit_type,
+                        zk_proof_size: (pd.zk_proof?.length || 0) + ' chars',
+                        public_inputs: pd.public_inputs,
+                    }, null, 2)}</pre>`;
+            } catch(e) {
+                resultEl.innerHTML = `<div class="result result-failed">Error: ${e.message}</div>`;
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Run Full Verification';
+            }
+        }
+
+        async function createRequest() {
+            const btn = document.getElementById('createReqBtn');
+            const resultEl = document.getElementById('reqResult');
+            const name = document.getElementById('verifierName').value || 'Demo Verifier';
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner"></span> Creating...';
+            try {
+                const r = await fetch(`${API}/verifier/request`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({verifier_name: name, request_type: 'age_18', min_age: 18})
+                });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || 'Failed');
+
+                resultEl.innerHTML = `
+                    <div style="margin-top:1rem; text-align:center;">
+                        <p style="color:#4caf50; font-weight:bold;">Request Created!</p>
+                        <p style="color:#78909c; font-size:0.85rem; margin-top:4px;">
+                            Request ID: <code>${d.request_id}</code>
+                        </p>
+                        <div style="margin-top:1rem; background:#0d1117; padding:12px; border-radius:8px;">
+                            <p style="color:#78909c; font-size:0.75rem;">QR Payload (for wallet app):</p>
+                            <pre style="font-size:0.7rem; margin-top:4px; white-space:pre-wrap;">${d.qr_payload}</pre>
+                        </div>
+                    </div>`;
+
+                document.getElementById('reqStatusCard').classList.remove('hidden');
+                startPolling(d.request_id);
+            } catch(e) {
+                resultEl.innerHTML = `<div class="result result-failed">${e.message}</div>`;
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Create Request';
+            }
+        }
+
+        function startPolling(requestId) {
+            if (pollInterval) clearInterval(pollInterval);
+            pollInterval = setInterval(async () => {
+                try {
+                    const r = await fetch(`${API}/verifier/request/${requestId}`);
+                    const d = await r.json();
+                    const statusEl = document.getElementById('reqStatus');
+                    const detailsEl = document.getElementById('reqDetails');
+
+                    if (d.status === 'fulfilled') {
+                        clearInterval(pollInterval);
+                        statusEl.innerHTML = `<div class="result result-verified">
+                            ✓ PROOF VERIFIED — User is ${d.min_age}+<br>
+                            <small>ZK proof validated successfully</small>
+                        </div>`;
+                        detailsEl.innerHTML = `<pre>${JSON.stringify(d, null, 2)}</pre>`;
+                    } else if (d.status === 'rejected') {
+                        clearInterval(pollInterval);
+                        statusEl.innerHTML = `<div class="result result-failed">
+                            ✗ PROOF REJECTED — Invalid proof submitted
+                        </div>`;
+                    } else if (d.status === 'expired') {
+                        clearInterval(pollInterval);
+                        statusEl.innerHTML = `<div class="result result-failed">
+                            Request expired — create a new one
+                        </div>`;
+                    }
+                } catch(e) {}
+            }, 2000);
+        }
+
+        checkHealth();
+        setInterval(checkHealth, 30000);
+    </script>
+</body>
+</html>
